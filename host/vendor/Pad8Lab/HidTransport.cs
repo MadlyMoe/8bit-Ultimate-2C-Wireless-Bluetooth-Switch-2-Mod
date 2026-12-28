@@ -312,16 +312,25 @@ internal sealed class HidChannel : IChannel
         Native.ResetEvent(_event);
         var overlapped = new Native.OVERLAPPED { hEvent = _event };
 
-        if (Native.ReadFile(_handle, buffer, (uint)buffer.Length, out var count, ref overlapped))
+        // P/Invoke pins the array only during the call, but a pending request keeps using its address
+        var pin = GCHandle.Alloc(buffer, GCHandleType.Pinned);
+        try
         {
-            read = (int)count;
-            return true;
+            if (Native.ReadFile(_handle, buffer, (uint)buffer.Length, out var count, ref overlapped))
+            {
+                read = (int)count;
+                return true;
+            }
+
+            if (Marshal.GetLastWin32Error() != Native.ERROR_IO_PENDING)
+                return false;
+
+            return Wait(ref overlapped, timeoutMs, out read);
         }
-
-        if (Marshal.GetLastWin32Error() != Native.ERROR_IO_PENDING)
-            return false;
-
-        return Wait(ref overlapped, timeoutMs, out read);
+        finally
+        {
+            Unpin(pin);
+        }
     }
 
     private bool TryWrite(byte[] buffer, int timeoutMs)
@@ -329,13 +338,28 @@ internal sealed class HidChannel : IChannel
         Native.ResetEvent(_event);
         var overlapped = new Native.OVERLAPPED { hEvent = _event };
 
-        if (Native.WriteFile(_handle, buffer, (uint)buffer.Length, out _, ref overlapped))
-            return true;
+        var pin = GCHandle.Alloc(buffer, GCHandleType.Pinned);
+        try
+        {
+            if (Native.WriteFile(_handle, buffer, (uint)buffer.Length, out _, ref overlapped))
+                return true;
 
-        if (Marshal.GetLastWin32Error() != Native.ERROR_IO_PENDING)
-            return false;
+            if (Marshal.GetLastWin32Error() != Native.ERROR_IO_PENDING)
+                return false;
 
-        return Wait(ref overlapped, timeoutMs, out _);
+            return Wait(ref overlapped, timeoutMs, out _);
+        }
+        finally
+        {
+            Unpin(pin);
+        }
+    }
+
+    // after Kill the driver may still own the buffer, so that one stays pinned for the life of the process
+    private void Unpin(GCHandle pin)
+    {
+        if (!_dead)
+            pin.Free();
     }
 
     // the overlapped structure must keep its address until the request completes, so it travels by reference

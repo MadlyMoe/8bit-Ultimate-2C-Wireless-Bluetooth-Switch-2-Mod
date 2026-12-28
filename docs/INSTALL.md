@@ -4,6 +4,8 @@ Use one checkout per physical controller. Keep the original backup outside the c
 
 ## 1. Prepare in normal USB mode
 
+If the controller has older firmware, update it to 1.09 first with [8BitDo Ultimate Software V2](https://app.8bitdo.com/Ultimate-Software-V2). Connect it by USB without holding any buttons, and choose the controller rather than the adapter. The older 8BitDo Firmware Updater does not list this model. Do not use its "Ultimate 2C Bluetooth" entry, which is for a different controller.
+
 Install a Windows .NET 9 SDK and connect the controller normally. Start PowerShell in the repository root. The preparation script builds the two utilities, identifies the controller, reads all 512 KiB twice for the original backup, runs simulated writer tests, creates the image and checks the installation plan.
 
 ```powershell
